@@ -12,6 +12,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class DrawingPanel extends JPanel {
+    private static final int LINE_COLOR = Color.BLACK.getRGB();
+    private static final int PREVIEW_COLOR = Color.BLUE.getRGB();
+
+    // Set to true to add polygon vertices or false to draw individual line segments.
+    private final boolean polygonMode = true;
+
+    private final Polygon polygon = new Polygon();
     private final List<Line> lines = new ArrayList<>();
     private final BresenhamLineRasterizer rasterizer =
             new BresenhamLineRasterizer();
@@ -35,7 +42,6 @@ public class DrawingPanel extends JPanel {
                 }
 
                 requestFocusInWindow();
-
                 startPoint = new Point(event.getX(), event.getY());
                 currentPoint = startPoint;
                 shiftDown = event.isShiftDown();
@@ -59,9 +65,14 @@ public class DrawingPanel extends JPanel {
                     return;
                 }
 
-                Point mousePosition = new Point(event.getX(), event.getY());
-                Point endPoint = resolveEndPoint(mousePosition, event.isShiftDown());
-                lines.add(new Line(startPoint, endPoint));
+                Point releasePoint = new Point(event.getX(), event.getY());
+
+                if (polygonMode) {
+                    polygon.addVertex(pointOnCanvas(releasePoint));
+                } else {
+                    Point endPoint = resolveLineEnd(releasePoint, event.isShiftDown());
+                    lines.add(new Line(startPoint, endPoint));
+                }
 
                 startPoint = null;
                 currentPoint = null;
@@ -72,7 +83,6 @@ public class DrawingPanel extends JPanel {
         addMouseListener(mouse);
         addMouseMotionListener(mouse);
 
-        // Překreslíme náhled i při změně Shiftu bez pohybu myši.
         addKeyListener(new KeyAdapter() {
             @Override
             public void keyPressed(KeyEvent event) {
@@ -90,16 +100,6 @@ public class DrawingPanel extends JPanel {
                 }
             }
         });
-    }
-
-    private Point resolveEndPoint(Point mousePosition, boolean constrain) {
-        if (constrain) {
-            return lineSnapper.snap(startPoint, mousePosition, getWidth(), getHeight());
-        }
-
-        int x = Math.max(0, Math.min(getWidth() - 1, mousePosition.getX()));
-        int y = Math.max(0, Math.min(getHeight() - 1, mousePosition.getY()));
-        return new Point(x, y);
     }
 
     @Override
@@ -122,16 +122,71 @@ public class DrawingPanel extends JPanel {
         rasterGraphics.fillRect(0, 0, width, height);
         rasterGraphics.dispose();
 
-        for (Line line : lines) {
-            rasterizer.draw(line, raster, Color.BLACK.getRGB());
-        }
+        if (polygonMode) {
+            drawPolygon();
+        } else {
+            for (Line line : lines) {
+                rasterizer.draw(line, raster, LINE_COLOR);
+            }
 
-        if (startPoint != null && currentPoint != null) {
-            Point endPoint = resolveEndPoint(currentPoint, shiftDown);
-            Line preview = new Line(startPoint, endPoint);
-            rasterizer.draw(preview, raster, Color.BLUE.getRGB());
+            if (startPoint != null && currentPoint != null) {
+                Point endPoint = resolveLineEnd(currentPoint, shiftDown);
+                drawEdge(startPoint, endPoint, PREVIEW_COLOR);
+            }
         }
 
         graphics.drawImage(raster, 0, 0, null);
+    }
+
+    private void drawPolygon() {
+        List<Point> vertices = polygon.getVertices();
+        int count = vertices.size();
+        Point preview = currentPoint == null ? null : pointOnCanvas(currentPoint);
+
+        if (count == 0) {
+            if (preview != null) {
+                drawEdge(preview, preview, PREVIEW_COLOR);
+            }
+            return;
+        }
+
+        Point first = vertices.get(0);
+        Point last = vertices.get(count - 1);
+
+        if (count == 1) {
+            drawEdge(first, first, LINE_COLOR);
+        }
+
+        for (int i = 1; i < count; i++) {
+            drawEdge(vertices.get(i - 1), vertices.get(i), LINE_COLOR);
+        }
+
+        if (preview != null) {
+            drawEdge(last, preview, PREVIEW_COLOR);
+
+            if (count >= 2) {
+                drawEdge(preview, first, PREVIEW_COLOR);
+            }
+        } else if (count >= 3) {
+            drawEdge(last, first, LINE_COLOR);
+        }
+    }
+
+    private Point resolveLineEnd(Point mousePosition, boolean constrain) {
+        if (constrain) {
+            return lineSnapper.snap(startPoint, mousePosition, getWidth(), getHeight());
+        }
+
+        return pointOnCanvas(mousePosition);
+    }
+
+    private Point pointOnCanvas(Point point) {
+        int x = Math.max(0, Math.min(getWidth() - 1, point.getX()));
+        int y = Math.max(0, Math.min(getHeight() - 1, point.getY()));
+        return new Point(x, y);
+    }
+
+    private void drawEdge(Point from, Point to, int color) {
+        rasterizer.draw(new Line(from, to), raster, color);
     }
 }
