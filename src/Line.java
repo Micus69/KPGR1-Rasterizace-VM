@@ -1,3 +1,4 @@
+/** Stores the two endpoints of a geometric line segment. */
 public class Line {
     private final Point start;
     private final Point end;

@@ -11,6 +11,7 @@ import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
 
+/** Handles drawing gestures and renders the current scene into a pixel buffer. */
 public class DrawingPanel extends JPanel {
     private static final int LINE_COLOR = Color.BLACK.getRGB();
     private static final int PREVIEW_COLOR = Color.BLUE.getRGB();
@@ -24,6 +25,7 @@ public class DrawingPanel extends JPanel {
             new BresenhamLineRasterizer();
     private final LineSnapper lineSnapper = new LineSnapper();
 
+    // Store the active gesture separately from confirmed geometry.
     private Point startPoint;
     private Point currentPoint;
     private boolean shiftDown;
@@ -35,12 +37,14 @@ public class DrawingPanel extends JPanel {
         setFocusable(true);
 
         MouseAdapter mouse = new MouseAdapter() {
+            /** Starts a drawing gesture at the mouse position. */
             @Override
             public void mousePressed(MouseEvent event) {
                 if (event.getButton() != MouseEvent.BUTTON1) {
                     return;
                 }
 
+                // Let the panel receive keyboard events after the user clicks it.
                 requestFocusInWindow();
                 startPoint = new Point(event.getX(), event.getY());
                 currentPoint = startPoint;
@@ -48,6 +52,7 @@ public class DrawingPanel extends JPanel {
                 repaint();
             }
 
+            /** Updates the preview as the cursor moves during a gesture. */
             @Override
             public void mouseDragged(MouseEvent event) {
                 if (startPoint == null) {
@@ -59,12 +64,14 @@ public class DrawingPanel extends JPanel {
                 repaint();
             }
 
+            /** Commits a vertex or a line segment when the button is released. */
             @Override
             public void mouseReleased(MouseEvent event) {
                 if (event.getButton() != MouseEvent.BUTTON1 || startPoint == null) {
                     return;
                 }
 
+                // Use the release position even if the mouse moved after the last drag event.
                 Point releasePoint = new Point(event.getX(), event.getY());
 
                 if (polygonMode) {
@@ -74,6 +81,7 @@ public class DrawingPanel extends JPanel {
                     lines.add(new Line(startPoint, endPoint));
                 }
 
+                // Clear the preview after saving the confirmed geometry.
                 startPoint = null;
                 currentPoint = null;
                 repaint();
@@ -83,6 +91,7 @@ public class DrawingPanel extends JPanel {
         addMouseListener(mouse);
         addMouseMotionListener(mouse);
 
+        // Update the preview when Shift changes, even if the mouse stays still.
         addKeyListener(new KeyAdapter() {
             @Override
             public void keyPressed(KeyEvent event) {
@@ -102,6 +111,7 @@ public class DrawingPanel extends JPanel {
         });
     }
 
+    /** Redraws the confirmed geometry and the active preview into the raster. */
     @Override
     protected void paintComponent(Graphics graphics) {
         super.paintComponent(graphics);
@@ -112,11 +122,13 @@ public class DrawingPanel extends JPanel {
             return;
         }
 
+        // Reuse the image until the panel changes size.
         if (raster == null || raster.getWidth() != width
                 || raster.getHeight() != height) {
             raster = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         }
 
+        // Clear the previous frame before drawing the scene again.
         Graphics2D rasterGraphics = raster.createGraphics();
         rasterGraphics.setColor(getBackground());
         rasterGraphics.fillRect(0, 0, width, height);
@@ -138,12 +150,14 @@ public class DrawingPanel extends JPanel {
         graphics.drawImage(raster, 0, 0, null);
     }
 
+    /** Draws the polygon outline and the preview of the next vertex. */
     private void drawPolygon() {
         List<Point> vertices = polygon.getVertices();
         int count = vertices.size();
         Point preview = currentPoint == null ? null : pointOnCanvas(currentPoint);
 
         if (count == 0) {
+            // The first vertex has no neighboring edges yet.
             if (preview != null) {
                 drawEdge(preview, preview, PREVIEW_COLOR);
             }
@@ -157,21 +171,25 @@ public class DrawingPanel extends JPanel {
             drawEdge(first, first, LINE_COLOR);
         }
 
+        // Draw edges between consecutive stored vertices.
         for (int i = 1; i < count; i++) {
             drawEdge(vertices.get(i - 1), vertices.get(i), LINE_COLOR);
         }
 
         if (preview != null) {
+            // Route the outline through the preview vertex during the drag.
             drawEdge(last, preview, PREVIEW_COLOR);
 
             if (count >= 2) {
                 drawEdge(preview, first, PREVIEW_COLOR);
             }
         } else if (count >= 3) {
+            // Close the outline without storing the first vertex a second time.
             drawEdge(last, first, LINE_COLOR);
         }
     }
 
+    /** Returns the endpoint used by both the preview and the confirmed line. */
     private Point resolveLineEnd(Point mousePosition, boolean constrain) {
         if (constrain) {
             return lineSnapper.snap(startPoint, mousePosition, getWidth(), getHeight());
@@ -180,12 +198,14 @@ public class DrawingPanel extends JPanel {
         return pointOnCanvas(mousePosition);
     }
 
+    /** Clamps a mouse position to the canvas when dragging past its edges. */
     private Point pointOnCanvas(Point point) {
         int x = Math.max(0, Math.min(getWidth() - 1, point.getX()));
         int y = Math.max(0, Math.min(getHeight() - 1, point.getY()));
         return new Point(x, y);
     }
 
+    /** Uses the same rasterizer for confirmed edges and previews. */
     private void drawEdge(Point from, Point to, int color) {
         rasterizer.draw(new Line(from, to), raster, color);
     }
