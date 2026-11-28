@@ -16,11 +16,15 @@ public class DrawingPanel extends JPanel {
     private static final int LINE_COLOR = Color.BLACK.getRGB();
     private static final int PREVIEW_COLOR = Color.BLUE.getRGB();
     private static final int FILL_COLOR = new Color(64, 180, 110).getRGB();
+    private static final int SCAN_LINE_COLOR = new Color(245, 180, 80).getRGB();
 
     // Set to true to add polygon vertices or false to draw individual line segments.
     private final boolean polygonMode = true;
 
-    // Choose whether the fill follows the background color or stops at the boundary color.
+    // Enable automatic scan-line filling for the confirmed polygon.
+    private final boolean scanLineFillEnabled = true;
+
+    // Choose whether seed fill follows the background color or stops at the boundary color.
     private final SeedFiller.Mode fillMode = SeedFiller.Mode.BACKGROUND_COLOR;
 
     private final Polygon polygon = new Polygon();
@@ -29,13 +33,14 @@ public class DrawingPanel extends JPanel {
             new BresenhamLineRasterizer();
     private final LineSnapper lineSnapper = new LineSnapper();
     private final SeedFiller seedFiller = new SeedFiller();
+    private final ScanLineFiller scanLineFiller = new ScanLineFiller();
 
     // Store the active gesture separately from confirmed geometry.
     private Point startPoint;
     private Point currentPoint;
     private boolean shiftDown;
 
-    // The raster holds the current frame. The transparent layer keeps saved fills.
+    // The raster holds the current frame. The transparent layer keeps seed fills.
     private BufferedImage raster;
     private BufferedImage fillLayer;
 
@@ -87,7 +92,7 @@ public class DrawingPanel extends JPanel {
                     return;
                 }
 
-                // The release event supplies the final position of the cursor.
+                // Use the release position as the final cursor position.
                 Point releasePoint = new Point(event.getX(), event.getY());
 
                 if (polygonMode) {
@@ -152,7 +157,7 @@ public class DrawingPanel extends JPanel {
         repaint();
     }
 
-    /** Composes the background, saved fills, outlines, and active preview. */
+    /** Composes the background, fills, outlines, and active preview. */
     private boolean renderRaster() {
         int width = getWidth();
         int height = getHeight();
@@ -169,7 +174,7 @@ public class DrawingPanel extends JPanel {
 
         ensureFillLayer(width, height);
 
-        // Draw saved fills under the outlines so the boundaries stay visible.
+        // Paint the background and the saved seed fills first.
         Graphics2D rasterGraphics = raster.createGraphics();
         rasterGraphics.setColor(getBackground());
         rasterGraphics.fillRect(0, 0, width, height);
@@ -177,6 +182,11 @@ public class DrawingPanel extends JPanel {
         rasterGraphics.dispose();
 
         if (polygonMode) {
+            if (scanLineFillEnabled) {
+                // Fill the confirmed polygon before drawing its outline and preview.
+                scanLineFiller.fill(polygon, raster, SCAN_LINE_COLOR);
+            }
+
             drawPolygon();
         } else {
             for (Line line : lines) {
