@@ -11,25 +11,33 @@ import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Handles drawing gestures and renders the current scene into a pixel buffer. */
+/** Handles drawing gestures and renders the current scene into a raster buffer. */
 public class DrawingPanel extends JPanel {
     private static final int LINE_COLOR = Color.BLACK.getRGB();
     private static final int PREVIEW_COLOR = Color.BLUE.getRGB();
+    private static final int FILL_COLOR = new Color(64, 180, 110).getRGB();
 
     // Set to true to add polygon vertices or false to draw individual line segments.
     private final boolean polygonMode = true;
+
+    // Choose whether the fill follows the background color or stops at the boundary color.
+    private final SeedFiller.Mode fillMode = SeedFiller.Mode.BACKGROUND_COLOR;
 
     private final Polygon polygon = new Polygon();
     private final List<Line> lines = new ArrayList<>();
     private final BresenhamLineRasterizer rasterizer =
             new BresenhamLineRasterizer();
     private final LineSnapper lineSnapper = new LineSnapper();
+    private final SeedFiller seedFiller = new SeedFiller();
 
     // Store the active gesture separately from confirmed geometry.
     private Point startPoint;
     private Point currentPoint;
     private boolean shiftDown;
+
+    // The raster holds the current frame. The transparent layer keeps saved fills.
     private BufferedImage raster;
+    private BufferedImage fillLayer;
 
     public DrawingPanel() {
         setPreferredSize(new Dimension(800, 600));
@@ -37,14 +45,22 @@ public class DrawingPanel extends JPanel {
         setFocusable(true);
 
         MouseAdapter mouse = new MouseAdapter() {
-            /** Starts a drawing gesture at the mouse position. */
+            /** Starts a drawing gesture or fills the region under the cursor. */
             @Override
             public void mousePressed(MouseEvent event) {
+                if (event.getButton() == MouseEvent.BUTTON3) {
+                    // Seed filling uses confirmed outlines after the drag has ended.
+                    if (startPoint == null) {
+                        fillAt(new Point(event.getX(), event.getY()));
+                    }
+                    return;
+                }
+
                 if (event.getButton() != MouseEvent.BUTTON1) {
                     return;
                 }
 
-                // Let the panel receive keyboard events after the user clicks it.
+                // Let the panel receive Shift events after the user clicks it.
                 requestFocusInWindow();
                 startPoint = new Point(event.getX(), event.getY());
                 currentPoint = startPoint;
@@ -71,7 +87,7 @@ public class DrawingPanel extends JPanel {
                     return;
                 }
 
-                // Use the release position even if the mouse moved after the last drag event.
+                // The release event supplies the final position of the cursor.
                 Point releasePoint = new Point(event.getX(), event.getY());
 
                 if (polygonMode) {
@@ -81,7 +97,6 @@ public class DrawingPanel extends JPanel {
                     lines.add(new Line(startPoint, endPoint));
                 }
 
-                // Clear the preview after saving the confirmed geometry.
                 startPoint = null;
                 currentPoint = null;
                 repaint();
@@ -111,27 +126,54 @@ public class DrawingPanel extends JPanel {
         });
     }
 
-    /** Redraws the confirmed geometry and the active preview into the raster. */
+    /** Displays the current raster on the panel. */
     @Override
     protected void paintComponent(Graphics graphics) {
         super.paintComponent(graphics);
 
-        int width = getWidth();
-        int height = getHeight();
-        if (width <= 0 || height <= 0) {
+        if (renderRaster()) {
+            graphics.drawImage(raster, 0, 0, null);
+        }
+    }
+
+    /** Fills the connected region that contains the seed pixel. */
+    private void fillAt(Point seed) {
+        // Render the confirmed scene so the filler reads the current pixel colors.
+        if (!renderRaster()) {
             return;
         }
 
-        // Reuse the image until the panel changes size.
+        seedFiller.fill(
+                raster, fillLayer, seed,
+                getBackground().getRGB(), LINE_COLOR, FILL_COLOR,
+                fillMode
+        );
+
+        repaint();
+    }
+
+    /** Composes the background, saved fills, outlines, and active preview. */
+    private boolean renderRaster() {
+        int width = getWidth();
+        int height = getHeight();
+
+        if (width <= 0 || height <= 0) {
+            return false;
+        }
+
+        // Reuse the frame buffer until the panel changes size.
         if (raster == null || raster.getWidth() != width
                 || raster.getHeight() != height) {
             raster = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         }
 
-        // Clear the previous frame before drawing the scene again.
+        ensureFillLayer(width, height);
+
+        // Draw saved fills under the outlines so the boundaries stay visible.
         Graphics2D rasterGraphics = raster.createGraphics();
         rasterGraphics.setColor(getBackground());
         rasterGraphics.fillRect(0, 0, width, height);
+        rasterGraphics.drawImage(fillLayer, 0, 0, null);
         rasterGraphics.dispose();
 
         if (polygonMode) {
@@ -147,7 +189,32 @@ public class DrawingPanel extends JPanel {
             }
         }
 
-        graphics.drawImage(raster, 0, 0, null);
+        return true;
+    }
+
+    /** Expands the transparent fill layer while preserving existing fills. */
+    private void ensureFillLayer(int width, int height) {
+        if (fillLayer == null) {
+            fillLayer = new BufferedImage(
+                    width, height, BufferedImage.TYPE_INT_ARGB);
+            return;
+        }
+
+        if (fillLayer.getWidth() >= width && fillLayer.getHeight() >= height) {
+            return;
+        }
+
+        int layerWidth = Math.max(width, fillLayer.getWidth());
+        int layerHeight = Math.max(height, fillLayer.getHeight());
+
+        BufferedImage largerLayer = new BufferedImage(
+                layerWidth, layerHeight, BufferedImage.TYPE_INT_ARGB);
+
+        Graphics2D layerGraphics = largerLayer.createGraphics();
+        layerGraphics.drawImage(fillLayer, 0, 0, null);
+        layerGraphics.dispose();
+
+        fillLayer = largerLayer;
     }
 
     /** Draws the polygon outline and the preview of the next vertex. */
@@ -184,7 +251,7 @@ public class DrawingPanel extends JPanel {
                 drawEdge(preview, first, PREVIEW_COLOR);
             }
         } else if (count >= 3) {
-            // Close the outline without storing the first vertex a second time.
+            // Close the outline by connecting the last vertex back to the first.
             drawEdge(last, first, LINE_COLOR);
         }
     }
@@ -198,14 +265,14 @@ public class DrawingPanel extends JPanel {
         return pointOnCanvas(mousePosition);
     }
 
-    /** Clamps a mouse position to the canvas when dragging past its edges. */
+    /** Clamps a mouse position to the visible canvas. */
     private Point pointOnCanvas(Point point) {
         int x = Math.max(0, Math.min(getWidth() - 1, point.getX()));
         int y = Math.max(0, Math.min(getHeight() - 1, point.getY()));
         return new Point(x, y);
     }
 
-    /** Uses the same rasterizer for confirmed edges and previews. */
+    /** Rasterizes an edge between two points using Bresenham's algorithm. */
     private void drawEdge(Point from, Point to, int color) {
         rasterizer.draw(new Line(from, to), raster, color);
     }
