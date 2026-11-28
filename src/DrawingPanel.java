@@ -17,9 +17,18 @@ public class DrawingPanel extends JPanel {
     private static final int PREVIEW_COLOR = Color.BLUE.getRGB();
     private static final int FILL_COLOR = new Color(64, 180, 110).getRGB();
     private static final int SCAN_LINE_COLOR = new Color(245, 180, 80).getRGB();
+    private static final int CLIP_WINDOW_COLOR = Color.GRAY.getRGB();
+
+    private static final int CLIP_MIN_X = 200;
+    private static final int CLIP_MIN_Y = 150;
+    private static final int CLIP_MAX_X = 600;
+    private static final int CLIP_MAX_Y = 450;
 
     // Set to true to add polygon vertices or false to draw individual line segments.
-    private final boolean polygonMode = true;
+    private final boolean polygonMode = false;
+
+    // Enable rectangular clipping in line mode.
+    private final boolean lineClippingEnabled = true;
 
     // Enable automatic scan-line filling for the confirmed polygon.
     private final boolean scanLineFillEnabled = true;
@@ -34,6 +43,8 @@ public class DrawingPanel extends JPanel {
     private final LineSnapper lineSnapper = new LineSnapper();
     private final SeedFiller seedFiller = new SeedFiller();
     private final ScanLineFiller scanLineFiller = new ScanLineFiller();
+    private final CohenSutherlandClipper lineClipper =
+            new CohenSutherlandClipper(CLIP_MIN_X, CLIP_MIN_Y, CLIP_MAX_X, CLIP_MAX_Y);
 
     // Store the active gesture separately from confirmed geometry.
     private Point startPoint;
@@ -99,6 +110,8 @@ public class DrawingPanel extends JPanel {
                     polygon.addVertex(pointOnCanvas(releasePoint));
                 } else {
                     Point endPoint = resolveLineEnd(releasePoint, event.isShiftDown());
+
+                    // Preserve the original segment and clip its visible copy when drawing.
                     lines.add(new Line(startPoint, endPoint));
                 }
 
@@ -174,7 +187,7 @@ public class DrawingPanel extends JPanel {
 
         ensureFillLayer(width, height);
 
-        // Paint the background and the saved seed fills first.
+        // Paint the background and saved seed fills before drawing geometry.
         Graphics2D rasterGraphics = raster.createGraphics();
         rasterGraphics.setColor(getBackground());
         rasterGraphics.fillRect(0, 0, width, height);
@@ -183,23 +196,50 @@ public class DrawingPanel extends JPanel {
 
         if (polygonMode) {
             if (scanLineFillEnabled) {
-                // Fill the confirmed polygon before drawing its outline and preview.
                 scanLineFiller.fill(polygon, raster, SCAN_LINE_COLOR);
             }
 
             drawPolygon();
         } else {
+            if (lineClippingEnabled) {
+                drawClipWindow();
+            }
+
             for (Line line : lines) {
-                rasterizer.draw(line, raster, LINE_COLOR);
+                drawLineInCurrentMode(line, LINE_COLOR);
             }
 
             if (startPoint != null && currentPoint != null) {
+                // Resolve Shift snapping before clipping the preview.
                 Point endPoint = resolveLineEnd(currentPoint, shiftDown);
-                drawEdge(startPoint, endPoint, PREVIEW_COLOR);
+                Line preview = new Line(startPoint, endPoint);
+                drawLineInCurrentMode(preview, PREVIEW_COLOR);
             }
         }
 
         return true;
+    }
+
+    /** Applies the clipping rule to confirmed segments and previews. */
+    private void drawLineInCurrentMode(Line line, int color) {
+        Line visibleLine = lineClippingEnabled ? lineClipper.clip(line) : line;
+
+        if (visibleLine != null) {
+            rasterizer.draw(visibleLine, raster, color);
+        }
+    }
+
+    /** Draws the window using the same bounds as the clipping algorithm. */
+    private void drawClipWindow() {
+        Point topLeft = new Point(CLIP_MIN_X, CLIP_MIN_Y);
+        Point topRight = new Point(CLIP_MAX_X, CLIP_MIN_Y);
+        Point bottomRight = new Point(CLIP_MAX_X, CLIP_MAX_Y);
+        Point bottomLeft = new Point(CLIP_MIN_X, CLIP_MAX_Y);
+
+        drawEdge(topLeft, topRight, CLIP_WINDOW_COLOR);
+        drawEdge(topRight, bottomRight, CLIP_WINDOW_COLOR);
+        drawEdge(bottomRight, bottomLeft, CLIP_WINDOW_COLOR);
+        drawEdge(bottomLeft, topLeft, CLIP_WINDOW_COLOR);
     }
 
     /** Expands the transparent fill layer while preserving existing fills. */
@@ -282,7 +322,7 @@ public class DrawingPanel extends JPanel {
         return new Point(x, y);
     }
 
-    /** Rasterizes an edge between two points using Bresenham's algorithm. */
+    /** Rasterizes polygon edges and window borders directly. */
     private void drawEdge(Point from, Point to, int color) {
         rasterizer.draw(new Line(from, to), raster, color);
     }
