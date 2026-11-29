@@ -1,3 +1,5 @@
+package model;
+
 /**
  * An immutable point in panel coordinates.
  * The origin is at the top left, with x growing right and y growing down.

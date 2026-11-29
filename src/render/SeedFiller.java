@@ -1,5 +1,8 @@
+package render;
+
 import java.awt.image.BufferedImage;
 import java.util.ArrayDeque;
+import model.Point;
 
 public class SeedFiller {
     public enum Mode {
@@ -12,8 +15,8 @@ public class SeedFiller {
                      Mode mode) {
         int width = raster.getWidth();
         int height = raster.getHeight();
-        int seedX = seed.getX();
-        int seedY = seed.getY();
+        int seedX = (int) seed.getX();
+        int seedY = (int) seed.getY();
 
         if (seedX < 0 || seedX >= width || seedY < 0 || seedY >= height) {
             return;

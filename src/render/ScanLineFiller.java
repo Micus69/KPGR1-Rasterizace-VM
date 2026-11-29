@@ -1,3 +1,8 @@
+package render;
+
+import model.Point;
+import model.Polygon;
+
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;

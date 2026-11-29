@@ -1,8 +1,12 @@
+package render;
+import model.Line;
+
 import java.awt.image.BufferedImage;
 
 /** Converts a line segment into pixels using Bresenham's algorithm. */
-public class BresenhamLineRasterizer {
+public class BresenhamLineRasterizer implements LineRasterizer {
     /** Draws both endpoints and the pixels between them into the image. */
+    @Override
     public void draw(Line line, BufferedImage image, int color) {
         int x = line.getStart().getX();
         int y = line.getStart().getY();

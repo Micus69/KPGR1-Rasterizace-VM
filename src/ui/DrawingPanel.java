@@ -1,3 +1,15 @@
+package ui;
+
+import clip.CohenSutherlandClipper;
+import clip.SutherlandHodgmanClipper;
+import model.Line;
+import model.Point;
+import model.Polygon;
+import render.BresenhamLineRasterizer;
+import render.LineRasterizer;
+import render.ScanLineFiller;
+import render.SeedFiller;
+
 import javax.swing.AbstractAction;
 import javax.swing.JPanel;
 import javax.swing.KeyStroke;
@@ -53,8 +65,7 @@ public class DrawingPanel extends JPanel {
 
     private final Polygon polygon = new Polygon();
     private final List<Line> lines = new ArrayList<>();
-    private final BresenhamLineRasterizer rasterizer =
-            new BresenhamLineRasterizer();
+    private final LineRasterizer rasterizer = new BresenhamLineRasterizer();
     private final LineSnapper lineSnapper = new LineSnapper();
     private final SeedFiller seedFiller = new SeedFiller();
     private final ScanLineFiller scanLineFiller = new ScanLineFiller();
@@ -80,8 +91,15 @@ public class DrawingPanel extends JPanel {
         setBackground(Color.WHITE);
         setFocusable(true);
 
+        registerClearShortcut();
+        registerMouseHandlers();
+        registerShiftHandling();
+    }
+
+    private void registerClearShortcut() {
         String clearAction = "clearCanvas";
-        getInputMap(WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(KeyEvent.VK_C, 0), clearAction);
+        getInputMap(WHEN_IN_FOCUSED_WINDOW).put(
+                KeyStroke.getKeyStroke(KeyEvent.VK_C, 0), clearAction);
         getInputMap(WHEN_IN_FOCUSED_WINDOW).put(
                 KeyStroke.getKeyStroke(KeyEvent.VK_C, InputEvent.SHIFT_DOWN_MASK), clearAction);
         getActionMap().put(clearAction, new AbstractAction() {
@@ -90,7 +108,9 @@ public class DrawingPanel extends JPanel {
                 clearCanvas();
             }
         });
+    }
 
+    private void registerMouseHandlers() {
         MouseAdapter mouse = new MouseAdapter() {
             /** Starts drawing, selects a vertex for editing, or fills in line mode. */
             @Override
@@ -177,8 +197,10 @@ public class DrawingPanel extends JPanel {
 
         addMouseListener(mouse);
         addMouseMotionListener(mouse);
+    }
 
-        // Update the preview when Shift changes, even if the mouse stays still.
+    /** Updates the preview when Shift changes, even if the mouse stays still. */
+    private void registerShiftHandling() {
         addKeyListener(new KeyAdapter() {
             @Override
             public void keyPressed(KeyEvent event) {
@@ -274,32 +296,41 @@ public class DrawingPanel extends JPanel {
         rasterGraphics.dispose();
 
         if (polygonMode) {
-            if (polygonClippingEnabled) {
-                drawClippedPolygon();
-            } else {
-                if (scanLineFillEnabled) {
-                    scanLineFiller.fill(polygon, raster, SCAN_LINE_COLOR);
-                }
-                drawPolygon(LINE_COLOR, PREVIEW_COLOR);
-            }
+            drawPolygonScene();
         } else {
-            if (lineClippingEnabled) {
-                drawClipWindow();
-            }
-
-            for (Line line : lines) {
-                drawLineInCurrentMode(line, LINE_COLOR);
-            }
-
-            if (startPoint != null && currentPoint != null) {
-                // Resolve Shift snapping before clipping the preview.
-                Point endPoint = resolveLineEnd(currentPoint, shiftDown);
-                Line preview = new Line(startPoint, endPoint);
-                drawLineInCurrentMode(preview, PREVIEW_COLOR);
-            }
+            drawLineScene();
         }
 
         return true;
+    }
+
+    private void drawPolygonScene() {
+        if (polygonClippingEnabled) {
+            drawClippedPolygon();
+            return;
+        }
+
+        if (scanLineFillEnabled) {
+            scanLineFiller.fill(polygon, raster, SCAN_LINE_COLOR);
+        }
+        drawPolygon(LINE_COLOR, PREVIEW_COLOR);
+    }
+
+    private void drawLineScene() {
+        if (lineClippingEnabled) {
+            drawClipWindow();
+        }
+
+        for (Line line : lines) {
+            drawLineInCurrentMode(line, LINE_COLOR);
+        }
+
+        if (startPoint != null && currentPoint != null) {
+            // Resolve Shift snapping before clipping the preview.
+            Point endPoint = resolveLineEnd(currentPoint, shiftDown);
+            Line preview = new Line(startPoint, endPoint);
+            drawLineInCurrentMode(preview, PREVIEW_COLOR);
+        }
     }
 
     /** Applies the clipping rule to confirmed segments and previews. */

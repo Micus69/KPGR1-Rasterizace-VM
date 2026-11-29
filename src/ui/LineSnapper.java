@@ -1,3 +1,7 @@
+package ui;
+
+import model.Point;
+
 /** Finds the closest valid endpoint for a Shift-constrained line. */
 public class LineSnapper {
     /**

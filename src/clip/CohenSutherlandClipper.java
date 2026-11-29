@@ -1,3 +1,8 @@
+package clip;
+
+import model.Line;
+import model.Point;
+
 /** Clips line segments against an axis-aligned rectangular window. */
 public class CohenSutherlandClipper {
     private static final int INSIDE = 0;
