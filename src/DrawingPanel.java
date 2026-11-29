@@ -18,17 +18,28 @@ public class DrawingPanel extends JPanel {
     private static final int FILL_COLOR = new Color(64, 180, 110).getRGB();
     private static final int SCAN_LINE_COLOR = new Color(245, 180, 80).getRGB();
     private static final int CLIP_WINDOW_COLOR = Color.GRAY.getRGB();
+    private static final int SOURCE_POLYGON_COLOR = Color.LIGHT_GRAY.getRGB();
 
     private static final int CLIP_MIN_X = 200;
     private static final int CLIP_MIN_Y = 150;
     private static final int CLIP_MAX_X = 600;
     private static final int CLIP_MAX_Y = 450;
+    private static final List<Point> POLYGON_CLIP_WINDOW = List.of(
+            new Point(400, 90),
+            new Point(620, 245),
+            new Point(535, 485),
+            new Point(265, 485),
+            new Point(180, 245)
+    );
 
     // Set to true to add polygon vertices or false to draw individual line segments.
-    private final boolean polygonMode = false;
+    private final boolean polygonMode = true;
 
     // Enable rectangular clipping in line mode.
     private final boolean lineClippingEnabled = true;
+
+    // Enable convex window clipping in polygon mode.
+    private final boolean polygonClippingEnabled = true;
 
     // Enable automatic scan-line filling for the confirmed polygon.
     private final boolean scanLineFillEnabled = true;
@@ -45,6 +56,8 @@ public class DrawingPanel extends JPanel {
     private final ScanLineFiller scanLineFiller = new ScanLineFiller();
     private final CohenSutherlandClipper lineClipper =
             new CohenSutherlandClipper(CLIP_MIN_X, CLIP_MIN_Y, CLIP_MAX_X, CLIP_MAX_Y);
+    private final SutherlandHodgmanClipper polygonClipper =
+            new SutherlandHodgmanClipper(POLYGON_CLIP_WINDOW);
 
     // Store the active gesture separately from confirmed geometry.
     private Point startPoint;
@@ -195,11 +208,14 @@ public class DrawingPanel extends JPanel {
         rasterGraphics.dispose();
 
         if (polygonMode) {
-            if (scanLineFillEnabled) {
-                scanLineFiller.fill(polygon, raster, SCAN_LINE_COLOR);
+            if (polygonClippingEnabled) {
+                drawClippedPolygon();
+            } else {
+                if (scanLineFillEnabled) {
+                    scanLineFiller.fill(polygon, raster, SCAN_LINE_COLOR);
+                }
+                drawPolygon(LINE_COLOR, PREVIEW_COLOR);
             }
-
-            drawPolygon();
         } else {
             if (lineClippingEnabled) {
                 drawClipWindow();
@@ -267,8 +283,65 @@ public class DrawingPanel extends JPanel {
         fillLayer = largerLayer;
     }
 
+    /** Draws the original polygon as a guide and the clipped contours above it. */
+    private void drawClippedPolygon() {
+        List<Point> vertices = polygon.getVertices();
+        List<Polygon> clipped = polygonClipper.clip(vertices);
+
+        if (scanLineFillEnabled) {
+            fillClippedContours(clipped);
+        }
+
+        drawPolygon(SOURCE_POLYGON_COLOR, SOURCE_POLYGON_COLOR);
+        drawClosedOutline(POLYGON_CLIP_WINDOW, CLIP_WINDOW_COLOR);
+        for (Polygon contour : clipped) {
+            drawClosedOutline(contour.getVertices(), LINE_COLOR);
+        }
+
+        if (currentPoint != null && vertices.size() >= 2) {
+            List<Point> preview = new ArrayList<>(vertices);
+            preview.add(pointOnCanvas(currentPoint));
+
+            for (Polygon contour : polygonClipper.clip(preview)) {
+                drawClosedOutline(contour.getVertices(), PREVIEW_COLOR);
+            }
+        }
+    }
+
+    private void fillClippedContours(List<Polygon> contours) {
+        if (contours.isEmpty()) {
+            return;
+        }
+
+        Polygon fillPath = new Polygon();
+        Point anchor = contours.getFirst().getVertices().getFirst();
+
+        for (Polygon contour : contours) {
+            List<Point> vertices = contour.getVertices();
+            Point first = vertices.getFirst();
+            Point bend = new Point(anchor.getX(), first.getY());
+
+            // The bridge is traversed in both directions, so it adds no filled area.
+            fillPath.addVertex(anchor);
+            fillPath.addVertex(bend);
+            for (Point vertex : vertices) {
+                fillPath.addVertex(vertex);
+            }
+            fillPath.addVertex(first);
+            fillPath.addVertex(bend);
+        }
+
+        scanLineFiller.fill(fillPath, raster, SCAN_LINE_COLOR);
+    }
+
+    private void drawClosedOutline(List<Point> vertices, int color) {
+        for (int i = 0; i < vertices.size(); i++) {
+            drawEdge(vertices.get(i), vertices.get((i + 1) % vertices.size()), color);
+        }
+    }
+
     /** Draws the polygon outline and the preview of the next vertex. */
-    private void drawPolygon() {
+    private void drawPolygon(int lineColor, int previewColor) {
         List<Point> vertices = polygon.getVertices();
         int count = vertices.size();
         Point preview = currentPoint == null ? null : pointOnCanvas(currentPoint);
@@ -276,7 +349,7 @@ public class DrawingPanel extends JPanel {
         if (count == 0) {
             // The first vertex has no neighboring edges yet.
             if (preview != null) {
-                drawEdge(preview, preview, PREVIEW_COLOR);
+                drawEdge(preview, preview, previewColor);
             }
             return;
         }
@@ -285,24 +358,24 @@ public class DrawingPanel extends JPanel {
         Point last = vertices.get(count - 1);
 
         if (count == 1) {
-            drawEdge(first, first, LINE_COLOR);
+            drawEdge(first, first, lineColor);
         }
 
         // Draw edges between consecutive stored vertices.
         for (int i = 1; i < count; i++) {
-            drawEdge(vertices.get(i - 1), vertices.get(i), LINE_COLOR);
+            drawEdge(vertices.get(i - 1), vertices.get(i), lineColor);
         }
 
         if (preview != null) {
             // Route the outline through the preview vertex during the drag.
-            drawEdge(last, preview, PREVIEW_COLOR);
+            drawEdge(last, preview, previewColor);
 
             if (count >= 2) {
-                drawEdge(preview, first, PREVIEW_COLOR);
+                drawEdge(preview, first, previewColor);
             }
         } else if (count >= 3) {
             // Close the outline by connecting the last vertex back to the first.
-            drawEdge(last, first, LINE_COLOR);
+            drawEdge(last, first, lineColor);
         }
     }
 
