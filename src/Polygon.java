@@ -10,6 +10,11 @@ public class Polygon {
         vertices.add(vertex);
     }
 
+    /** Removes all stored vertices. */
+    public void clear() {
+        vertices.clear();
+    }
+
     /**
      * Returns a read-only snapshot of the vertices.
      * The drawing code derives the edges from this order and closes the outline

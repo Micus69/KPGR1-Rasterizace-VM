@@ -1,8 +1,12 @@
+import javax.swing.AbstractAction;
 import javax.swing.JPanel;
+import javax.swing.KeyStroke;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.event.ActionEvent;
+import java.awt.event.InputEvent;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
@@ -72,6 +76,17 @@ public class DrawingPanel extends JPanel {
         setPreferredSize(new Dimension(800, 600));
         setBackground(Color.WHITE);
         setFocusable(true);
+
+        String clearAction = "clearCanvas";
+        getInputMap(WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(KeyEvent.VK_C, 0), clearAction);
+        getInputMap(WHEN_IN_FOCUSED_WINDOW).put(
+                KeyStroke.getKeyStroke(KeyEvent.VK_C, InputEvent.SHIFT_DOWN_MASK), clearAction);
+        getActionMap().put(clearAction, new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                clearCanvas();
+            }
+        });
 
         MouseAdapter mouse = new MouseAdapter() {
             /** Starts a drawing gesture or fills the region under the cursor. */
@@ -155,6 +170,17 @@ public class DrawingPanel extends JPanel {
                 }
             }
         });
+    }
+
+    private void clearCanvas() {
+        lines.clear();
+        polygon.clear();
+        startPoint = null;
+        currentPoint = null;
+        shiftDown = false;
+        raster = null;
+        fillLayer = null;
+        repaint();
     }
 
     /** Displays the current raster on the panel. */
