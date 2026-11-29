@@ -67,6 +67,9 @@ public class DrawingPanel extends JPanel {
     private Point startPoint;
     private Point currentPoint;
     private boolean shiftDown;
+    private int draggedVertexIndex = -1;
+    private boolean rightButtonDown;
+    private boolean rightButtonDragged;
 
     // The raster holds the current frame. The transparent layer keeps seed fills.
     private BufferedImage raster;
@@ -89,18 +92,23 @@ public class DrawingPanel extends JPanel {
         });
 
         MouseAdapter mouse = new MouseAdapter() {
-            /** Starts a drawing gesture or fills the region under the cursor. */
+            /** Starts drawing, selects a vertex for editing, or fills in line mode. */
             @Override
             public void mousePressed(MouseEvent event) {
                 if (event.getButton() == MouseEvent.BUTTON3) {
-                    // Seed filling uses confirmed outlines after the drag has ended.
-                    if (startPoint == null) {
-                        fillAt(new Point(event.getX(), event.getY()));
+                    if (startPoint == null && !rightButtonDown) {
+                        Point pressed = new Point(event.getX(), event.getY());
+                        if (polygonMode) {
+                            rightButtonDown = true;
+                            draggedVertexIndex = polygon.nearestVertexIndex(pressed);
+                        } else {
+                            fillAt(pressed);
+                        }
                     }
                     return;
                 }
 
-                if (event.getButton() != MouseEvent.BUTTON1) {
+                if (event.getButton() != MouseEvent.BUTTON1 || rightButtonDown) {
                     return;
                 }
 
@@ -115,6 +123,12 @@ public class DrawingPanel extends JPanel {
             /** Updates the preview as the cursor moves during a gesture. */
             @Override
             public void mouseDragged(MouseEvent event) {
+                if (rightButtonDown) {
+                    rightButtonDragged = true;
+                    moveDraggedVertex(new Point(event.getX(), event.getY()));
+                    return;
+                }
+
                 if (startPoint == null) {
                     return;
                 }
@@ -127,6 +141,17 @@ public class DrawingPanel extends JPanel {
             /** Commits a vertex or a line segment when the button is released. */
             @Override
             public void mouseReleased(MouseEvent event) {
+                if (event.getButton() == MouseEvent.BUTTON3 && rightButtonDown) {
+                    Point releasePoint = new Point(event.getX(), event.getY());
+                    if (rightButtonDragged) {
+                        moveDraggedVertex(releasePoint);
+                    } else {
+                        fillAt(releasePoint);
+                    }
+                    endVertexDrag();
+                    return;
+                }
+
                 if (event.getButton() != MouseEvent.BUTTON1 || startPoint == null) {
                     return;
                 }
@@ -135,7 +160,8 @@ public class DrawingPanel extends JPanel {
                 Point releasePoint = new Point(event.getX(), event.getY());
 
                 if (polygonMode) {
-                    polygon.addVertex(pointOnCanvas(releasePoint));
+                    Point vertex = pointOnCanvas(releasePoint);
+                    polygon.insertVertex(polygon.insertionIndex(vertex), vertex);
                 } else {
                     Point endPoint = resolveLineEnd(releasePoint, event.isShiftDown());
 
@@ -172,12 +198,26 @@ public class DrawingPanel extends JPanel {
         });
     }
 
+    private void moveDraggedVertex(Point point) {
+        if (draggedVertexIndex >= 0) {
+            polygon.moveVertex(draggedVertexIndex, pointOnCanvas(point));
+            repaint();
+        }
+    }
+
+    private void endVertexDrag() {
+        draggedVertexIndex = -1;
+        rightButtonDown = false;
+        rightButtonDragged = false;
+    }
+
     private void clearCanvas() {
         lines.clear();
         polygon.clear();
         startPoint = null;
         currentPoint = null;
         shiftDown = false;
+        endVertexDrag();
         raster = null;
         fillLayer = null;
         repaint();
@@ -326,7 +366,8 @@ public class DrawingPanel extends JPanel {
 
         if (currentPoint != null && vertices.size() >= 2) {
             List<Point> preview = new ArrayList<>(vertices);
-            preview.add(pointOnCanvas(currentPoint));
+            Point vertex = pointOnCanvas(currentPoint);
+            preview.add(polygon.insertionIndex(vertex), vertex);
 
             for (Polygon contour : polygonClipper.clip(preview)) {
                 drawClosedOutline(contour.getVertices(), PREVIEW_COLOR);
@@ -382,6 +423,7 @@ public class DrawingPanel extends JPanel {
 
         Point first = vertices.get(0);
         Point last = vertices.get(count - 1);
+        int insertionIndex = preview == null ? -1 : polygon.insertionIndex(preview);
 
         if (count == 1) {
             drawEdge(first, first, lineColor);
@@ -389,19 +431,20 @@ public class DrawingPanel extends JPanel {
 
         // Draw edges between consecutive stored vertices.
         for (int i = 1; i < count; i++) {
-            drawEdge(vertices.get(i - 1), vertices.get(i), lineColor);
+            if (i != insertionIndex) {
+                drawEdge(vertices.get(i - 1), vertices.get(i), lineColor);
+            }
+        }
+
+        if (count >= 3 && insertionIndex != count) {
+            drawEdge(last, first, lineColor);
         }
 
         if (preview != null) {
-            // Route the outline through the preview vertex during the drag.
-            drawEdge(last, preview, previewColor);
-
+            drawEdge(vertices.get(insertionIndex - 1), preview, previewColor);
             if (count >= 2) {
-                drawEdge(preview, first, previewColor);
+                drawEdge(preview, vertices.get(insertionIndex % count), previewColor);
             }
-        } else if (count >= 3) {
-            // Close the outline by connecting the last vertex back to the first.
-            drawEdge(last, first, lineColor);
         }
     }
 
